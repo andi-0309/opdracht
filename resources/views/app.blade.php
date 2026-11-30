@@ -10,17 +10,17 @@
     <link rel="icon" href="/icons/icon.svg?v=7" type="image/svg+xml">
     <link rel="apple-touch-icon" href="/icons/apple-touch-icon.png?v=7">
     <script src="/theme.js?v=7"></script>
-    <link rel="stylesheet" href="/app.css?v=30">
-    <script src="/app.js?v=30" defer></script>
+    <link rel="stylesheet" href="/app.css?v=31">
+    <script src="/app.js?v=31" defer></script>
     <title>Opdracht</title>
 </head>
 <body>
 <a class="skip" href="#content">Zum Inhalt</a>
 <div class="app-layout">
     <aside class="sidebar">
-        <a class="brand" href="#focus" aria-label="Opdracht Start – Fokus"><img class="brand-mark" src="/icons/icon.svg?v=7" alt="" width="36" height="36">opdracht<span class="brand-dot">.</span></a>
+        <a class="brand" href="#focus" aria-label="Opdracht Start – Fokus"><img class="brand-mark" src="/icons/icon.svg?v=7" alt="" width="36" height="36"><span class="brand-name">opdracht<span class="brand-dot">.</span></span></a>
         <nav class="nav" aria-label="Hauptnavigation">
-            <a class="nav-focus" href="#focus" data-page="focus"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg?v=6#timer"></use></svg> Fokus</a>
+            <a href="#focus" data-page="focus"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg?v=6#timer"></use></svg> Fokus</a>
             <a href="#today" data-page="today"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg?v=6#sun"></use></svg> Heute</a>
             <a href="#week" data-page="week"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg?v=6#calendar-days"></use></svg> Woche</a>
             <a href="#review" data-page="review"><svg class="ui-icon" aria-hidden="true" focusable="false"><use href="/icons/ui.svg?v=6#chart-column"></use></svg> Rückblick</a>

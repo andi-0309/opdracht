@@ -162,23 +162,41 @@ async function mutate(path, method, body) {
 function header(title, action = '') {
     return `<header class="page-header"><h1>${title}</h1>${action}</header>`;
 }
-function stats() {
-    const todayTasks = state.tasks.filter(t => dateValue(t.scheduled_for) === state.today);
-    const done = todayTasks.filter(t => t.completed_at).length;
-    const active = state.quests.filter(q => !q.completed_at).length;
-    return `<div class="stats-strip"><div class="stat"><span class="stat-label">Heute geschafft <span class="stat-decoration">✓</span></span><span class="stat-value">${done}<small>/ ${todayTasks.length}</small></span></div><div class="stat"><span class="stat-label">Fokus diese Woche <span class="stat-decoration">◷</span></span><span class="stat-value">${escapeHtml(duration(state.weekly.seconds))}</span></div><div class="stat"><span class="stat-label">Aktive Quests <span class="stat-decoration">◇</span></span><span class="stat-value">${active}</span></div></div>`;
+function stat(label,value,detail='') {
+    return `<div class="stat"><span class="stat-label">${escapeHtml(label)}</span><span class="stat-value">${escapeHtml(value)}${detail ? `<small>${escapeHtml(detail)}</small>` : ''}</span></div>`;
 }
-function taskRow(task, compact = false, selectable = false) {
-    const running = state.focus?.task_id === task.id;
-    const showFocusAction = !task.completed_at && !selectable && (!compact || Boolean(state.focus));
+function stats() {
+    const today = state.tasks.filter(task => dateValue(task.scheduled_for) === state.today);
+    return `<div class="stats-strip">${stat('Heute geschafft', today.filter(task=>task.completed_at).length, '/ '+today.length)}${stat('Fokus diese Woche', duration(state.weekly.seconds))}${stat('Aktive Quests', state.quests.filter(quest=>!quest.completed_at).length)}</div>`;
+}
+function taskRow(task,compact=false,selectable=false) {
+    const title = escapeHtml(task.title);
+    const date = dateValue(task.scheduled_for);
+    const action = selectable ? 'select-focus-task' : 'edit-task';
+    const identity = selectable ? `data-queue-id="${task.id}" data-action="${action}" data-id="${task.id}"` : `data-task-id="${task.id}"`;
+    const reorder = selectable || task.completed_at ? '' : `tabindex="0" aria-label="${title} verschieben" aria-describedby="reorder-help" aria-keyshortcuts="ArrowUp ArrowDown"`;
+    const check = compact ? '' : `<button class="task-check" role="checkbox" aria-checked="${Boolean(task.completed_at)}" aria-label="${task.completed_at ? 'Wieder öffnen: ' : 'Erledigen: '}${title}" data-action="toggle-task" data-id="${task.id}"><span class="task-check-box">${icon('check')}</span></button>`;
+    const running = state.focus?.task_id===task.id;
     const focusLabel = running ? 'Laufenden Fokus anzeigen' : state.focus ? 'Fokus wechseln zu' : 'Fokus starten für';
-    return `<li class="task ${task.completed_at ? 'done' : ''}" ${selectable ? `data-queue-id="${task.id}" data-action="select-focus-task" data-id="${task.id}"` : `data-task-id="${task.id}"`} ${!selectable && !task.completed_at ? `tabindex="0" aria-label="${escapeHtml(task.title)} verschieben" aria-describedby="reorder-help" aria-keyshortcuts="ArrowUp ArrowDown"` : ''}>${!compact ? `<button class="task-check" role="checkbox" aria-checked="${Boolean(task.completed_at)}" aria-label="${escapeHtml(task.completed_at ? 'Wieder öffnen: ' : 'Erledigen: ')}${escapeHtml(task.title)}" data-action="toggle-task" data-id="${task.id}"><span class="task-check-box">${icon('check')}</span></button>` : ''}<div class="task-body"><button class="task-title" data-action="${selectable ? 'select-focus-task' : 'edit-task'}" data-id="${task.id}" ${selectable ? `aria-pressed="${focusTask()?.id===task.id}"` : ''}>${escapeHtml(task.title)}</button>${compact && task.notes ? `<div class="markdown task-preview">${markdown(task.notes)}</div>` : ''}<div class="task-meta">${selectable?`<span>${!task.scheduled_for?'Ohne Datum':dateValue(task.scheduled_for)===state.today?'Heute':'Morgen'}</span>`:''}${tag(taskQuest(task))}${!compact && task.scheduled_for && dateValue(task.scheduled_for) !== state.today ? `<span>${dayLabel(task.scheduled_for)}</span>` : ''}${task.focus_seconds ? `<span>${duration(task.focus_seconds)}</span>` : ''}</div></div><div class="task-actions">${showFocusAction ? `<button class="icon-button" data-action="focus-task" data-id="${task.id}" aria-label="${focusLabel}: ${escapeHtml(task.title)}" title="${running ? 'Laufenden Fokus anzeigen' : state.focus ? 'Fokus wechseln' : 'Fokus starten'}">${icon(running ? 'timer' : 'play')}</button>` : ''}</div></li>`;
+    const play = !task.completed_at && !selectable && (!compact || state.focus)
+        ? `<button class="icon-button" data-action="focus-task" data-id="${task.id}" aria-label="${focusLabel}: ${title}" title="${focusLabel}: ${title}">${icon(running?'timer':'play')}</button>` : '';
+    return `<li class="task ${task.completed_at ? 'done' : ''}" ${identity} ${reorder}>${check}
+        <div class="task-body"><button class="task-title" data-action="${action}" data-id="${task.id}" ${selectable ? `aria-pressed="${focusTask()?.id===task.id}"` : ''}>${title}</button>
+        ${compact && task.notes ? `<div class="markdown task-preview">${markdown(task.notes)}</div>` : ''}
+        <div class="task-meta">${selectable ? `<span>${!date?'Ohne Datum':date===state.today?'Heute':'Morgen'}</span>` : ''}${tag(taskQuest(task))}
+        ${!compact && date && date!==state.today ? `<span>${dayLabel(date)}</span>` : ''}
+        ${task.focus_seconds ? `<span>${duration(task.focus_seconds)}</span>` : ''}</div></div>
+        <div class="task-actions">${play}</div></li>`;
 }
 function questOptions(selected) {
     return '<option value="">Ohne Quest</option>'+state.quests.filter(q=>!q.completed_at || q.id===selected).map(q=>`<option value="${q.id}" ${q.id===selected?'selected':''}>${escapeHtml(q.title)}</option>`).join('');
 }
+function activeTaskList(tasks,compact,emptyText) {
+    if (!tasks.length) return `<p class="empty-small">${emptyText}</p>`;
+    return `<ul class="task-list active-task-list">${tasks.map(task=>taskRow(task,compact)).join('')}</ul>`;
+}
 function taskSection(title, tasks, emptyText, addDate) {
-    return `<section class="section" ${addDate !== undefined ? `data-drop-date="${addDate || ''}"` : ''}><div class="section-heading"><h2>${title}<span class="count">${tasks.length}</span></h2></div>${tasks.length ? `<ul class="task-list active-task-list">${tasks.map(t => taskRow(t)).join('')}</ul>` : `<p class="empty-small">${emptyText}</p>`}</section>`;
+    return `<section class="section" ${addDate !== undefined ? `data-drop-date="${addDate || ''}"` : ''}><div class="section-heading"><h2>${title}<span class="count">${tasks.length}</span></h2></div>${activeTaskList(tasks,false,emptyText)}</section>`;
 }
 function completedSection(tasks, compact = false) {
     return tasks.length ? `<details class="section completed-tasks"><summary>Erledigt (${tasks.length})</summary><ul class="task-list">${tasks.map(task=>taskRow(task,compact)).join('')}</ul></details>` : '';
@@ -195,9 +213,7 @@ function weekDay(date) {
     const dayTasks = state.tasks.filter(task => dateValue(task.scheduled_for) === key);
     const tasks = dayTasks.filter(task => !task.completed_at);
     const completed = dayTasks.filter(task => task.completed_at);
-    const taskList = tasks.length
-        ? `<ul class="task-list active-task-list">${tasks.map(task => taskRow(task, true)).join('')}</ul>`
-        : '<p class="empty-small">Keine Aufgaben.</p>';
+    const taskList = activeTaskList(tasks,true,'Keine Aufgaben.');
 
     return `<section class="day ${key === state.today ? 'current' : ''}" data-drop-date="${key}">
         <div class="day-heading"><span>${date.toLocaleDateString('de-DE', {weekday:'short'})}</span><strong>${date.getDate()}</strong></div>
@@ -205,21 +221,49 @@ function weekDay(date) {
     </section>`;
 }
 
+function weekNavigation(view,start) {
+    const range = dayLabel(dateKey(start))+' – '+dayLabel(dateKey(addDays(start,6)));
+    return `<div class="week-nav">
+        <button class="icon-button" data-action="previous-${view}" aria-label="Vorherige Woche">${icon('chevron-left')}</button>
+        <span class="week-title">${range}</span>
+        <button class="icon-button" data-action="next-${view}" aria-label="Nächste Woche">${icon('chevron-right')}</button>
+        <button class="button small subtle" data-action="current-${view}">${view==='week'?'Heute':'Diese Woche'}</button>
+    </div>`;
+}
 function weekScreen() {
     const start = weekStart(weekOffset);
     const days = Array.from({length: 7}, (_, index) => addDays(start, index));
-    const weekLabel = `${dayLabel(dateKey(start))} – ${dayLabel(dateKey(days[6]))}`;
-    const navigation = `<div class="week-nav">
-        <button class="icon-button" data-action="previous-week" aria-label="Vorherige Woche">${icon('chevron-left')}</button>
-        <span class="week-title">${weekLabel}</span>
-        <button class="icon-button" data-action="next-week" aria-label="Nächste Woche">${icon('chevron-right')}</button>
-        <button class="button small subtle" data-action="current-week">Heute</button>
-    </div>`;
+    const navigation = weekNavigation('week',start);
     return header('Woche', navigation) + `<div class="week-grid" role="region" aria-label="Wochenplanung, bei Bedarf seitlich scrollen" tabindex="0">${days.map(weekDay).join('')}</div>`;
 }
+function questCard(quest) {
+    const tasks = state.tasks.filter(task=>task.quest_id===quest.id);
+    const done = tasks.filter(task=>task.completed_at).length;
+    const focusTime = tasks.reduce((sum,task)=>sum+Number(task.focus_seconds||0),0);
+    const target = quest.weekly_minutes*60;
+    const elapsed = state.weekly.quest_seconds?.[quest.id]||0;
+    const title = escapeHtml(quest.title);
+    return `<article class="quest-card" style="--quest-color:${color(quest.color)}">
+        <div class="quest-top"><h2>${title}</h2>
+            <button class="icon-button" data-action="edit-quest" data-id="${quest.id}" aria-label="${title} bearbeiten">${icon('pencil')}</button></div>
+        ${quest.why ? `<h3>Warum ist es wichtig?</h3><p>${escapeHtml(quest.why)}</p>` : ''}
+        ${quest.description ? `<h3>Worum geht es genau?</h3><p>${escapeHtml(quest.description)}</p>` : ''}
+        ${target ? `<div class="weekly-goal"><strong>Wochenziel</strong><span>${duration(elapsed)} / ${duration(target)}</span>
+            <progress max="${target}" value="${Math.min(target,elapsed)}" aria-label="Wochenzeit für ${title}"></progress></div>` : ''}
+        <div class="quest-progress"><span data-progress-id="quest-${quest.id}" style="width:${tasks.length?Math.round(done/tasks.length*100):0}%"></span></div>
+        <div class="quest-footer"><span>${done} / ${tasks.length} Aufgaben</span><span>${duration(focusTime)} Fokus</span></div>
+    </article>`;
+}
 function questsScreen() {
-    const quests=state.quests.filter(q=>Boolean(q.completed_at)===showCompletedQuests);
-    return header('Quests', '<button class="button primary" data-action="new-quest">+ Neue Quest</button>') + `<div class="tabs" role="group" aria-label="Quests filtern"><button class="${!showCompletedQuests?'active':''}" data-action="active-quests" aria-pressed="${!showCompletedQuests}">Aktiv · ${state.quests.filter(q=>!q.completed_at).length}</button><button class="${showCompletedQuests?'active':''}" data-action="completed-quests" aria-pressed="${showCompletedQuests}">Abgeschlossen · ${state.quests.filter(q=>q.completed_at).length}</button></div>` + (quests.length ? `<div class="quest-grid">${quests.map(q=>{const tasks=state.tasks.filter(t=>t.quest_id===q.id);const done=tasks.filter(t=>t.completed_at).length;return `<article class="quest-card" style="--quest-color:${color(q.color)}"><div class="quest-top"><span class="quest-icon" aria-hidden="true">${icon('target')}</span><div><button class="icon-button" data-action="edit-quest" data-id="${q.id}" aria-label="${escapeHtml(q.title)} bearbeiten">${icon('pencil')}</button></div></div><h2>${escapeHtml(q.title)}</h2>${q.why?`<h3>Warum ist es wichtig?</h3><p>${escapeHtml(q.why)}</p>`:''}${q.description ? `<h3>Worum geht es genau?</h3><p>${escapeHtml(q.description)}</p>` : ''}${q.weekly_minutes?`<div class="weekly-goal"><strong>Wochenziel</strong><span>${duration(state.weekly.quest_seconds?.[q.id]||0)} / ${duration(q.weekly_minutes*60)}</span><progress max="${q.weekly_minutes*60}" value="${Math.min(q.weekly_minutes*60,state.weekly.quest_seconds?.[q.id]||0)}" aria-label="Wochenzeit für ${escapeHtml(q.title)}"></progress></div>`:''}<div class="quest-progress"><span data-progress-id="quest-${q.id}" style="width:${tasks.length?Math.round(done/tasks.length*100):0}%"></span></div><div class="quest-footer"><span>${done} / ${tasks.length} Aufgaben</span><span>${duration(tasks.reduce((sum,t)=>sum+Number(t.focus_seconds||0),0))} Fokus</span></div></article>`;}).join('')}</div>` : `<div class="empty"><div class="empty-symbol">◇</div><h2>${showCompletedQuests?'Keine abgeschlossenen Quests.':'Keine Quests vorhanden.'}</h2>${!showCompletedQuests?'<button class="button primary" data-action="new-quest">Quest erstellen</button>':''}</div>`);
+    const quests = state.quests.filter(quest=>Boolean(quest.completed_at)===showCompletedQuests);
+    const completed = state.quests.filter(quest=>quest.completed_at).length;
+    const tabs = `<div class="tabs" role="group" aria-label="Quests filtern">
+        <button data-action="active-quests" aria-pressed="${!showCompletedQuests}">Aktiv · ${state.quests.length-completed}</button>
+        <button data-action="completed-quests" aria-pressed="${showCompletedQuests}">Abgeschlossen · ${completed}</button>
+    </div>`;
+    const content = quests.length ? `<div class="quest-grid">${quests.map(questCard).join('')}</div>`
+        : `<p class="empty-small">${showCompletedQuests?'Keine abgeschlossenen Quests.':'Keine Quests vorhanden.'}</p>`;
+    return header('Quests','<button class="button primary" data-action="new-quest">Neue Quest</button>')+tabs+content;
 }
 function focusQueue() {
     const tomorrow = dateKey(addDays(localDate(state.today), 1));
@@ -340,7 +384,7 @@ function logCalendar(days) {
             const label=entry.from.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+'–'+entry.to.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
             const info=label+' · '+entry.title+' · '+(entry.quest_title||'Ohne Quest')+' · '+duration(entry.seconds);
             const style = `--quest-color:${color(entry.quest_color)};top:${top}px;height:${Math.max(18,entry.seconds/60-2)}px;left:${entry.lane/count*100}%;width:${100/count}%`;
-            const content = `<time>${label}</time><strong>${escapeHtml(entry.title)}</strong><span>${escapeHtml(entry.quest_title||'Ohne Quest')} · ${duration(entry.seconds)}</span>`;
+            const content = `<strong>${escapeHtml(entry.title)}</strong><time>${label}</time><span>${escapeHtml(entry.quest_title||'Ohne Quest')} · ${duration(entry.seconds)}</span>`;
             const handle = edge => '<span class="resize-edge '+edge+'" data-edge="'+edge+'" aria-hidden="true"></span>';
             const first = entry.from.getTime() === Date.parse(entry.original_start || entry.started_at);
             const last = entry.to.getTime() === Date.parse(entry.original_end || entry.ended_at);
@@ -427,16 +471,40 @@ screen.addEventListener('pointerdown', event=>{
     block.addEventListener('pointercancel',finish);
     block.addEventListener('lostpointercapture',finish);
 });
+function weeklyGoals(sessions) {
+    const seconds = new Map();
+    for (const session of sessions) {
+        seconds.set(session.quest_id,(seconds.get(session.quest_id)||0)+session.seconds);
+    }
+    const goals = state.quests.filter(quest=>quest.weekly_minutes && !quest.completed_at);
+    if (!goals.length) return '';
+    return goals.map(quest=>{
+        const elapsed = seconds.get(quest.id)||0;
+        const target = quest.weekly_minutes*60;
+        return `<div class="review-row">${tag(quest)}<strong>${duration(elapsed)} / ${duration(target)}</strong></div>
+            <progress class="goal-progress" max="${target}" value="${Math.min(target,elapsed)}" aria-label="Wochenzeit ${escapeHtml(quest.title)}"></progress>`;
+    }).join('');
+}
 function reviewScreen() {
     const start = reviewStart();
-    const date = localDate(start);
-    const end = addDays(date, 6);
-    const navigation=`<div class="week-nav"><button class="icon-button" data-action="previous-review" aria-label="Vorherige Woche">${icon('chevron-left')}</button><span>${dayLabel(start)} – ${dayLabel(dateKey(end))}</span><button class="icon-button" data-action="next-review" aria-label="Nächste Woche">${icon('chevron-right')}</button><button class="button small subtle" data-action="current-review">Diese Woche</button></div>`;
-    if(!reviewData || reviewData.week_start!==start) return header('Rückblick',navigation)+'<p role="status">Arbeitslogbuch wird geladen …</p>';
-    const days=sessionDays(reviewData.sessions,start);
-    const questTotals=new Map();reviewData.sessions.forEach(session=>{if(session.quest_id)questTotals.set(session.quest_id,(questTotals.get(session.quest_id)||0)+session.seconds);});
-    const notes=reviewDrafts.has(start)?reviewDrafts.get(start):reviewData.review;
-    return header('Rückblick',navigation)+`<div class="stats-strip"><div class="stat"><span class="stat-label">Gesamte Fokuszeit</span><span class="stat-value">${duration(reviewData.seconds)}</span></div><div class="stat"><span class="stat-label">Davon Quest-Zeit</span><span class="stat-value">${duration(reviewData.quest_seconds)}</span></div></div><section class="review-panel"><div class="log-toolbar"><h2>Arbeitslogbuch</h2><button class="button small subtle" data-action="new-session">Zeit nachtragen</button></div><div role="status" id="session-status">${undoSession?.week===start?'Zeitblock geändert. <button class="text-button" data-action="undo-session">Rückgängig</button>':''}</div>${logCalendar(days)}</section><section class="review-panel"><h2>Aktuelle Wochenziele</h2>${state.quests.filter(q=>q.weekly_minutes&&!q.completed_at).map(q=>`<div class="review-row">${tag(q)}<strong>${duration(questTotals.get(q.id)||0)} / ${duration(q.weekly_minutes*60)}</strong></div><progress class="goal-progress" max="${q.weekly_minutes*60}" value="${Math.min(q.weekly_minutes*60,questTotals.get(q.id)||0)}" aria-label="Wochenzeit ${escapeHtml(q.title)}"></progress>`).join('')||'<p class="empty-small">Keine Wochenziele.</p>'}</section><section class="review-panel"><h2>Wochenreview</h2><form id="weekly-review-form" data-week="${start}"><label>Notizen zur Woche<textarea name="notes" maxlength="20000" rows="8" placeholder="Was lief gut? Was möchtest du nächste Woche ändern?">${escapeHtml(notes)}</textarea></label><button class="button primary" type="submit">Review speichern</button><p id="review-save-status" role="status"></p></form></section>`;
+    const heading = header('Rückblick',weekNavigation('review',localDate(start)));
+    if (reviewData?.week_start!==start) return heading+'<p role="status">Arbeitslogbuch wird geladen …</p>';
+    const goals = weeklyGoals(reviewData.sessions);
+    const notes = reviewDrafts.get(start) ?? reviewData.review;
+    const undo = undoSession?.week===start ? 'Zeitblock geändert. <button class="text-button" data-action="undo-session">Rückgängig</button>' : '';
+    return heading+`<div class="stats-strip">${stat('Gesamte Fokuszeit',duration(reviewData.seconds))}${stat('Davon Quest-Zeit',duration(reviewData.quest_seconds))}</div>
+        <section class="review-panel">
+            <div class="log-toolbar"><h2>Arbeitslogbuch</h2><button class="button small subtle" data-action="new-session">Zeit nachtragen</button></div>
+            <div role="status" id="session-status">${undo}</div>
+            ${logCalendar(sessionDays(reviewData.sessions,start))}
+        </section>
+        ${goals ? `<section class="review-panel"><h2>Aktuelle Wochenziele</h2>${goals}</section>` : ''}
+        <section class="review-panel"><h2>Wochenreview</h2>
+            <form id="weekly-review-form" data-week="${start}">
+                <label>Notizen zur Woche<textarea name="notes" maxlength="20000" rows="8" placeholder="Was lief gut? Was möchtest du nächste Woche ändern?">${escapeHtml(notes)}</textarea></label>
+                <button class="button primary" type="submit">Review speichern</button><p id="review-save-status" role="status"></p>
+            </form>
+        </section>`;
 }
 function animateChange(element, frames, options = {}) {
     if(!element || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !element.animate) return;
@@ -996,7 +1064,7 @@ function pwaError(error) {
     output.hidden = false;
 }
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=30').then(registration => {
+    navigator.serviceWorker.register('/sw.js?v=31').then(registration => {
         const watch = () => {
             const worker = registration.installing;
             worker?.addEventListener('statechange', () => {
