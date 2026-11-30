@@ -65,6 +65,26 @@ class WeeklyPlanningTest extends TestCase
         $this->travelBack();
     }
 
+    public function test_manual_sessions_keep_precise_totals_and_reject_conflicts(): void
+    {
+        $this->travelTo(now()->setDate(2026, 11, 24)->startOfDay());
+        $user = User::factory()->create();
+        $task = Task::factory()->create(['user_id' => $user->id]);
+        $this->actingAs($user);
+        $times = ['started_at' => '2026-11-23T09:00:00+01:00', 'ended_at' => '2026-11-23T09:30:00+01:00'];
+        $id = $this->postJson('/api/review/sessions', $times + ['task_id' => $task->id])->assertCreated()->json('id');
+        $this->postJson('/api/review/sessions', $times)->assertUnprocessable();
+        $edit = ['started_at' => $times['started_at'], 'ended_at' => '2026-11-23T09:15:00+01:00',
+            'original_start' => $times['started_at'], 'original_end' => $times['ended_at']];
+        $this->patchJson('/api/review/sessions/'.$id, $edit)->assertOk();
+        $this->patchJson('/api/review/sessions/'.$id, $edit)->assertConflict();
+        $this->getJson('/api/review?week=2026-11-23')->assertJsonPath('seconds', 900)->assertJsonPath('sessions.0.title', $task->title);
+        $this->actingAs(User::factory()->create());
+        $this->patchJson('/api/review/sessions/'.$id, $edit)->assertNotFound();
+        $this->postJson('/api/review/sessions', $times + ['task_id' => $task->id])->assertNotFound();
+        $this->postJson('/api/review/sessions', $times)->assertCreated();
+    }
+
     public function test_review_requires_login(): void
     {
         $this->getJson('/api/review')->assertUnauthorized();

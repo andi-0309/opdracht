@@ -17,6 +17,8 @@ Route::middleware('auth')->group(function () {
     Route::prefix('api')->controller(PlannerController::class)->group(function () {
         Route::get('/state', 'state');
         Route::get('/review', 'review');
+        Route::post('/review/sessions', 'saveSession');
+        Route::patch('/review/sessions/{id}', 'saveSession');
         Route::put('/review', 'saveReview');
         Route::post('/quests', 'storeQuest');
         Route::patch('/quests/{id}', 'updateQuest');

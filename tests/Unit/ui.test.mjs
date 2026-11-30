@@ -273,6 +273,7 @@ test('whole card blank/body/meta/title initiate drag while a plain title click s
 test('checkbox focus and delete controls never start drag, including nested icon targets',async()=>{
     for(const action of ['toggle-task','focus-task','delete-task']) {
         const {ui,row,event}=dragFixture(),button=ui.node('control'),icon=ui.node('control-icon');
+        if(action==='focus-task')ui.run('state.focus=null;page="today"');
         button.dataset={id:'1',action};button.closest=selector=>selector==='[data-action]'?button:null;
         icon.closest=selector=>selector==='[data-task-id]'?row:selector==='button, input, select, textarea, a, [contenteditable]'||selector==='[data-action]'?button:null;
         ui.events.pointerdown({...event(),target:icon});ui.events.pointermove(event(400,200));
@@ -281,7 +282,7 @@ test('checkbox focus and delete controls never start drag, including nested icon
         if(action==='delete-task') assert.equal(ui.node('#confirm-dialog').open,false);
         await clicked;
         if(action==='toggle-task')assert.equal(ui.run('calls[0].body.completed'),true);
-        if(action==='focus-task')assert.equal(ui.run('selectedTaskId'),1);
+        if(action==='focus-task'){assert.equal(ui.run('selectedTaskId'),1);assert.equal(ui.run('calls[0].body.task_id'),1);}
     }
 });
 test('real completed cancelled and outside drags suppress trailing edit but not next deliberate click',async()=>{
@@ -640,12 +641,16 @@ test('focus refresh preserves the horizontal strip position',()=>{
     strip.scrollLeft=240;ui.run('render()');assert.equal(strip.scrollLeft,240);
 });
 
-test('review sessions open the shared task modal with comments only if the task still exists', async () => {
+test('review sessions including deleted tasks are editable and linked tasks remain accessible', async () => {
     const ui = app();
     ui.run('state={today:"2026-11-23",tasks:[{id:7,title:"Current title"}],quests:[]};');
     const html = ui.run('logCalendar(sessionDays([{id:1,task_id:7,title:"Saved title",started_at:"2026-11-23T10:00:00",ended_at:"2026-11-23T10:05:00"},{id:2,task_id:null,title:"Deleted title",started_at:"2026-11-23T11:00:00",ended_at:"2026-11-23T11:05:00"}], "2026-11-23"))');
-    assert.match(html, /<button type="button" class="log-entry" data-action="edit-task" data-id="7" data-session-id="1"/);
-    assert.match(html, /<article class="log-entry"[^>]*title="[^"]*Deleted title/);
+    assert.match(html, /data-action="edit-session" data-session-id="1"/);
+    assert.match(html, /data-action="edit-session" data-session-id="2"[^>]*Deleted title/);
+    assert.match(html, /data-edge="start"/);
+    ui.run('sessionEditor({id:1,task_id:7,title:"Saved title",original_start:"2026-11-23T10:00:00",original_end:"2026-11-23T10:05:00"})');
+    assert.match(ui.node('#editor-fields').innerHTML,/datetime-local/);
+    assert.match(ui.node('#editor-secondary-action').innerHTML,/Aufgabe öffnen/);
     const session = ui.node('review-entry');
     session.dataset = {action:'edit-task', id:'7', sessionId:'1'};
     session.closest = selector => selector === '[data-action]' ? session : null;
@@ -654,6 +659,26 @@ test('review sessions open the shared task modal with comments only if the task 
     assert.match(ui.node('#editor-fields').innerHTML, /Current title/);
     assert.match(ui.node('#editor-fields').innerHTML, /data-task-comments="7"/);
     assert.doesNotMatch(ui.node('#editor-fields').innerHTML, /id="focus-comment-form"/);
+});
+
+test('dragging the end of a review block saves its new time and undo restores the original',async()=>{
+    const ui=app();
+    ui.run(`state={today:'2026-11-23',tasks:[],quests:[]};page='review';
+        reviewData={sessions:[{id:9,original_start:'2026-11-23T09:00:00Z',original_end:'2026-11-23T10:00:00Z'}]};
+        calls=[];mutate=async(...args)=>calls.push(args);render=()=>{};serverClockOffset=Date.parse('2026-11-24')-Date.now();`);
+    const block=ui.node('block');
+    block.dataset.sessionId='9';block.style={top:'60px',height:'58px'};
+    block.setPointerCapture=()=>{};block.removeEventListener=()=>{};
+    const edge={dataset:{edge:'end'},closest:()=>block};
+    ui.node('#screen').events.pointerdown({target:edge,button:0,pointerId:1,clientY:100,preventDefault(){}});
+    await block.events.pointerup({type:'pointerup',pointerId:1,clientY:85});
+    assert.equal(ui.run('calls[0][2].ended_at'),'2026-11-23T09:45:00.000Z');
+    assert.equal(ui.run('calls[0][2].started_at'),'2026-11-23T09:00:00.000Z');
+    const button=ui.node('undo');button.dataset.action='undo-session';
+    button.closest=s=>s==='[data-action]'?button:null;
+    await ui.events.click({target:button,detail:0});
+    assert.equal(ui.run('calls[1][2].ended_at'),'2026-11-23T10:00:00Z');
+    assert.equal(ui.run('calls[1][2].original_end'),'2026-11-23T09:45:00.000Z');
 });
 
 test('focus autosaves only changed fields after typing or leaving a field', async () => {

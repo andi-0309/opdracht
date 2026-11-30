@@ -422,7 +422,13 @@ progress { accent-color: var(--accent); width: 100%; height: 8px; border: none; 
 .log-entry { position: absolute; min-height: 18px; overflow: hidden; padding: 3px 5px; font-size: 12px; align-content: start; gap: 2px; border: 1px solid var(--line); border-left: 3px solid var(--quest-color); }
 button.log-entry { color: var(--ink); text-align: left; cursor: pointer; }
 button.log-entry:hover { background: var(--hover); }
-.log-entry:focus { z-index: 3; height: auto !important; min-height: 80px; outline: 2px solid var(--accent); }
+.log-toolbar { display: flex; gap: 1rem; align-items: baseline; justify-content: space-between; flex-wrap: wrap; }
+#session-status:not(:empty) { margin-bottom: .75rem; }
+.resize-edge { position: absolute; left: 0; right: 0; height: 6px; touch-action: none; cursor: ns-resize; }
+.resize-edge.start { top: 0; }
+.resize-edge.end { bottom: 0; }
+.log-entry:hover .resize-edge, .log-entry:focus-visible .resize-edge { background: color-mix(in srgb, var(--quest-color) 35%, transparent); }
+.log-entry:focus-visible { z-index: 3; height: auto !important; min-height: 80px; outline: 2px solid var(--accent); }
 .log-axis { background: var(--panel); }
 .log-hours { position: relative; }
 .log-hours time { position: absolute; left: 6px; font-size: 11px; color: var(--muted); }

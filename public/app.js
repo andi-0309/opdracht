@@ -12,6 +12,9 @@ let weekOffset = 0;
 let reviewOffset = 0;
 let reviewData = null;
 let reviewSequence = 0;
+let undoSession = null;
+let todayReturn = null;
+let resizeActive = false;
 const reviewDrafts = new Map();
 const focusDrafts = new Map();
 const focusSaveTimers = new Map();
@@ -116,11 +119,11 @@ function showError(message) {
     notice.hidden = false; notice.textContent = message;
 }
 async function refresh(quiet = false, afterMutation = false) {
-    if (taskDrag || (mutationPending && !afterMutation)) return false;
+    if (resizeActive || taskDrag || (mutationPending && !afterMutation)) return false;
     const sequence = ++refreshSequence;
     try {
         const data = await api('/api/state');
-        if (sequence !== refreshSequence || taskDrag) return false;
+        if (sequence !== refreshSequence || resizeActive || taskDrag) return false;
         if(state && !data.focus) {
             const knownIds=new Set(state.tasks.map(task=>task.id));
             if((data.tasks||[]).some(task=>!knownIds.has(task.id)&&!task.completed_at)) selectedTaskId=null;
@@ -168,8 +171,8 @@ function stats() {
 function taskRow(task, compact = false, selectable = false) {
     const running = state.focus?.task_id === task.id;
     const showFocusAction = !task.completed_at && !selectable && (!compact || Boolean(state.focus));
-    const focusLabel = running ? 'Laufenden Fokus anzeigen' : state.focus ? 'Fokus wechseln zu' : 'Fokus für';
-    return `<li class="task ${task.completed_at ? 'done' : ''}" ${selectable ? `data-queue-id="${task.id}" data-action="select-focus-task" data-id="${task.id}"` : `data-task-id="${task.id}"`} ${!selectable && !task.completed_at ? `tabindex="0" aria-label="${escapeHtml(task.title)} verschieben" aria-describedby="reorder-help" aria-keyshortcuts="ArrowUp ArrowDown"` : ''}>${!compact ? `<button class="task-check" role="checkbox" aria-checked="${Boolean(task.completed_at)}" aria-label="${escapeHtml(task.completed_at ? 'Wieder öffnen: ' : 'Erledigen: ')}${escapeHtml(task.title)}" data-action="toggle-task" data-id="${task.id}"><span class="task-check-box">${icon('check')}</span></button>` : ''}<div class="task-body"><button class="task-title" data-action="${selectable ? 'select-focus-task' : 'edit-task'}" data-id="${task.id}" ${selectable ? `aria-pressed="${focusTask()?.id===task.id}"` : ''}>${escapeHtml(task.title)}</button>${compact && task.notes ? `<div class="markdown task-preview">${markdown(task.notes)}</div>` : ''}<div class="task-meta">${selectable?`<span>${!task.scheduled_for?'Ohne Datum':dateValue(task.scheduled_for)===state.today?'Heute':'Morgen'}</span>`:''}${tag(taskQuest(task))}${!compact && task.scheduled_for && dateValue(task.scheduled_for) !== state.today ? `<span>${dayLabel(task.scheduled_for)}</span>` : ''}${task.focus_seconds ? `<span>${duration(task.focus_seconds)}</span>` : ''}</div></div><div class="task-actions">${showFocusAction ? `<button class="icon-button" data-action="focus-task" data-id="${task.id}" aria-label="${focusLabel}: ${escapeHtml(task.title)}" title="${running ? 'Laufenden Fokus anzeigen' : state.focus ? 'Fokus wechseln' : 'Fokus'}">${icon(running ? 'timer' : 'play')}</button>` : ''}</div></li>`;
+    const focusLabel = running ? 'Laufenden Fokus anzeigen' : state.focus ? 'Fokus wechseln zu' : 'Fokus starten für';
+    return `<li class="task ${task.completed_at ? 'done' : ''}" ${selectable ? `data-queue-id="${task.id}" data-action="select-focus-task" data-id="${task.id}"` : `data-task-id="${task.id}"`} ${!selectable && !task.completed_at ? `tabindex="0" aria-label="${escapeHtml(task.title)} verschieben" aria-describedby="reorder-help" aria-keyshortcuts="ArrowUp ArrowDown"` : ''}>${!compact ? `<button class="task-check" role="checkbox" aria-checked="${Boolean(task.completed_at)}" aria-label="${escapeHtml(task.completed_at ? 'Wieder öffnen: ' : 'Erledigen: ')}${escapeHtml(task.title)}" data-action="toggle-task" data-id="${task.id}"><span class="task-check-box">${icon('check')}</span></button>` : ''}<div class="task-body"><button class="task-title" data-action="${selectable ? 'select-focus-task' : 'edit-task'}" data-id="${task.id}" ${selectable ? `aria-pressed="${focusTask()?.id===task.id}"` : ''}>${escapeHtml(task.title)}</button>${compact && task.notes ? `<div class="markdown task-preview">${markdown(task.notes)}</div>` : ''}<div class="task-meta">${selectable?`<span>${!task.scheduled_for?'Ohne Datum':dateValue(task.scheduled_for)===state.today?'Heute':'Morgen'}</span>`:''}${tag(taskQuest(task))}${!compact && task.scheduled_for && dateValue(task.scheduled_for) !== state.today ? `<span>${dayLabel(task.scheduled_for)}</span>` : ''}${task.focus_seconds ? `<span>${duration(task.focus_seconds)}</span>` : ''}</div></div><div class="task-actions">${showFocusAction ? `<button class="icon-button" data-action="focus-task" data-id="${task.id}" aria-label="${focusLabel}: ${escapeHtml(task.title)}" title="${running ? 'Laufenden Fokus anzeigen' : state.focus ? 'Fokus wechseln' : 'Fokus starten'}">${icon(running ? 'timer' : 'play')}</button>` : ''}</div></li>`;
 }
 function questOptions(selected) {
     return '<option value="">Ohne Quest</option>'+state.quests.filter(q=>!q.completed_at || q.id===selected).map(q=>`<option value="${q.id}" ${q.id===selected?'selected':''}>${escapeHtml(q.title)}</option>`).join('');
@@ -306,7 +309,7 @@ async function loadReview() {
         const data=await api('/api/review?week='+week);
         if(sequence!==reviewSequence || reviewStart()!==week) return;
         reviewData=data;
-        if(page==='review') render();
+        if(page==='review' && !resizeActive) render();
     } catch(error) {if(sequence===reviewSequence) showError(error.message);}
 }
 function sessionDays(sessions, start) {
@@ -332,19 +335,98 @@ function logCalendar(days) {
             lanes[lane]=entry.to;count=Math.max(count,lanes.length);
             return {...entry,lane};
         });
-        return `<section class="log-day"><div class="log-heading"><h3>${day.date.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'})}</h3><strong>${duration(day.entries.reduce((sum,s)=>sum+s.seconds,0))}</strong></div><div class="log-timeline" style="height:${height}px">${positioned.map(entry=>{
+        return `<section class="log-day"><div class="log-heading"><h3>${day.date.toLocaleDateString('de-DE',{weekday:'short',day:'numeric',month:'short'})}</h3><strong>${duration(day.entries.reduce((sum,s)=>sum+s.seconds,0))}</strong></div><div class="log-timeline" data-action="new-session" data-date="${day.key}" data-hour="${startHour}" style="height:${height}px">${positioned.map(entry=>{
             const top=(entry.from.getHours()-startHour)*60+entry.from.getMinutes();
             const label=entry.from.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'})+'–'+entry.to.toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
             const info=label+' · '+entry.title+' · '+(entry.quest_title||'Ohne Quest')+' · '+duration(entry.seconds);
             const style = `--quest-color:${color(entry.quest_color)};top:${top}px;height:${Math.max(18,entry.seconds/60-2)}px;left:${entry.lane/count*100}%;width:${100/count}%`;
             const content = `<time>${label}</time><strong>${escapeHtml(entry.title)}</strong><span>${escapeHtml(entry.quest_title||'Ohne Quest')} · ${duration(entry.seconds)}</span>`;
-            if (state.tasks.some(task => task.id === entry.task_id)) {
-                return `<button type="button" class="log-entry" data-action="edit-task" data-id="${entry.task_id}" data-session-id="${entry.id}" title="${escapeHtml(info)}" aria-label="${escapeHtml(info+' – Aufgabe öffnen')}" style="${style}">${content}</button>`;
-            }
-            return `<article class="log-entry" tabindex="0" title="${escapeHtml(info)}" aria-label="${escapeHtml(info)}" style="${style}">${content}</article>`;
+            const handle = edge => '<span class="resize-edge '+edge+'" data-edge="'+edge+'" aria-hidden="true"></span>';
+            const first = entry.from.getTime() === Date.parse(entry.original_start || entry.started_at);
+            const last = entry.to.getTime() === Date.parse(entry.original_end || entry.ended_at);
+            return `<button type="button" class="log-entry" data-action="edit-session" data-session-id="${entry.id}" title="${escapeHtml(info)}" aria-label="${escapeHtml(info+' – Zeitblock bearbeiten')}" style="${style}">${first?handle('start'):''}${content}${last?handle('end'):''}</button>`;
         }).join('')}</div></section>`;
     }).join('')}</div>`;
 }
+function localStamp(date) {
+    return dateKey(date)+'T'+[date.getHours(),date.getMinutes(),date.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+}
+async function changeSession(session, start, end, remember = true) {
+    const week = reviewStart();
+    const original = {original_start:session.original_start, original_end:session.original_end};
+    await mutate('/api/review/sessions/'+session.id, 'PATCH', {...original, started_at:start, ended_at:end});
+    undoSession = remember ? {week, previous:session, current:{id:session.id, original_start:start, original_end:end}} : null;
+    if(undoSession) {
+        const pending = undoSession;
+        setTimeout(()=>{
+            if(undoSession!==pending) return;
+            undoSession=null;
+            const status=document.querySelector('#session-status');
+            if(status) status.textContent='';
+        },20000);
+    }
+    if(page==='review') render();
+}
+function sessionEditor(session, proposed) {
+    editorTarget=null;
+    const start = session ? new Date(session.original_start) : proposed;
+    const end = session ? new Date(session.original_end) : new Date(Math.min(start.getTime()+1800000,Date.now()+serverClockOffset));
+    const taskField = session ? '<p>'+escapeHtml(session.title)+'</p>' : `<label>Aufgabe<select name="task_id"><option value="">Ohne Aufgabe</option>${state.tasks.map(task=>'<option value="'+task.id+'">'+escapeHtml(task.title)+'</option>').join('')}</select></label>`;
+    const link = session && state.tasks.some(t=>t.id===session.task_id) ? '<button type="button" class="text-button" data-action="edit-task" data-id="'+session.task_id+'">Aufgabe öffnen</button>' : '';
+    openEditor(session?'Zeitblock bearbeiten':'Zeit nachtragen',taskField+`<label>Beginn<input autofocus required type="datetime-local" step="1" name="start" value="${localStamp(start)}"></label><label>Ende<input required type="datetime-local" step="1" name="end" value="${localStamp(end)}"></label>`, async data=>{
+        const readTime = (name, previous) => {
+            const value = data.get(name);
+            return (value.length===16 ? value+':00' : value)===localStamp(previous) ? previous : new Date(value);
+        };
+        const from = readTime('start',start), to = readTime('end',end);
+        if(to<=from) throw new Error('Das Ende muss nach dem Beginn liegen.');
+        if(session) return changeSession(session,from.toISOString(),to.toISOString());
+        await mutate('/api/review/sessions','POST',{started_at:from.toISOString(),ended_at:to.toISOString(),task_id:data.get('task_id') || null});
+    },link);
+}
+screen.addEventListener('pointerdown', event=>{
+    const edge = event.target.dataset.edge;
+    if(!edge || event.button!==0 || resizeActive) return;
+    const block = event.target.closest('.log-entry');
+    const session = reviewData.sessions.find(s=>s.id===Number(block.dataset.sessionId));
+    if(!session) return;
+    event.preventDefault();
+    const pointer = event.pointerId, y = event.clientY;
+    const start = Date.parse(session.original_start), end = Date.parse(session.original_end);
+    const top = parseFloat(block.style.top), height = parseFloat(block.style.height);
+    const label = block.querySelector('time');
+    let from = start, to = end;
+    resizeActive = true;
+    block.setPointerCapture(pointer);
+    function move(e) {
+        if(e.pointerId!==pointer) return;
+        const delta = Math.round((e.clientY-y)/5)*300000;
+        if(edge==='start') from = Math.min(end-1000,start+delta);
+        else to = Math.max(start+1000,Math.min(Date.now()+serverClockOffset,end+delta));
+        block.style.top = (top+(from-start)/60000)+'px';
+        block.style.height = Math.max(18,height+(to-end-from+start)/60000)+'px';
+        const time = ms=>new Date(ms).toLocaleTimeString('de-DE',{hour:'2-digit',minute:'2-digit'});
+        label.textContent = time(from)+'–'+time(to)+' · '+duration((to-from)/1000);
+    }
+    async function finish(e) {
+        if(e.pointerId!==pointer) return;
+        block.removeEventListener('pointermove',move);
+        block.removeEventListener('lostpointercapture',finish);
+        block.removeEventListener('pointerup',finish);
+        block.removeEventListener('pointercancel',finish);
+        resizeActive = false;
+        if(e.type==='pointerup') move(e);
+        if(e.type==='pointerup' && (from!==start || to!==end)) {
+            suppressTaskClickUntil = Date.now()+400;
+            try {await changeSession(session,new Date(from).toISOString(),new Date(to).toISOString());}
+            catch(error) {showError(error.message);render();}
+        } else if(e.type!=='pointerup') render();
+    }
+    block.addEventListener('pointermove',move);
+    block.addEventListener('pointerup',finish);
+    block.addEventListener('pointercancel',finish);
+    block.addEventListener('lostpointercapture',finish);
+});
 function reviewScreen() {
     const start = reviewStart();
     const date = localDate(start);
@@ -354,7 +436,7 @@ function reviewScreen() {
     const days=sessionDays(reviewData.sessions,start);
     const questTotals=new Map();reviewData.sessions.forEach(session=>{if(session.quest_id)questTotals.set(session.quest_id,(questTotals.get(session.quest_id)||0)+session.seconds);});
     const notes=reviewDrafts.has(start)?reviewDrafts.get(start):reviewData.review;
-    return header('Rückblick',navigation)+`<div class="stats-strip"><div class="stat"><span class="stat-label">Gesamte Fokuszeit</span><span class="stat-value">${duration(reviewData.seconds)}</span></div><div class="stat"><span class="stat-label">Davon Quest-Zeit</span><span class="stat-value">${duration(reviewData.quest_seconds)}</span></div></div><section class="review-panel"><h2>Arbeitslogbuch</h2>${logCalendar(days)}</section><section class="review-panel"><h2>Aktuelle Wochenziele</h2>${state.quests.filter(q=>q.weekly_minutes&&!q.completed_at).map(q=>`<div class="review-row">${tag(q)}<strong>${duration(questTotals.get(q.id)||0)} / ${duration(q.weekly_minutes*60)}</strong></div><progress class="goal-progress" max="${q.weekly_minutes*60}" value="${Math.min(q.weekly_minutes*60,questTotals.get(q.id)||0)}" aria-label="Wochenzeit ${escapeHtml(q.title)}"></progress>`).join('')||'<p class="empty-small">Keine Wochenziele.</p>'}</section><section class="review-panel"><h2>Wochenreview</h2><form id="weekly-review-form" data-week="${start}"><label>Notizen zur Woche<textarea name="notes" maxlength="20000" rows="8" placeholder="Was lief gut? Was möchtest du nächste Woche ändern?">${escapeHtml(notes)}</textarea></label><button class="button primary" type="submit">Review speichern</button><p id="review-save-status" role="status"></p></form></section>`;
+    return header('Rückblick',navigation)+`<div class="stats-strip"><div class="stat"><span class="stat-label">Gesamte Fokuszeit</span><span class="stat-value">${duration(reviewData.seconds)}</span></div><div class="stat"><span class="stat-label">Davon Quest-Zeit</span><span class="stat-value">${duration(reviewData.quest_seconds)}</span></div></div><section class="review-panel"><div class="log-toolbar"><h2>Arbeitslogbuch</h2><button class="button small subtle" data-action="new-session">Zeit nachtragen</button></div><div role="status" id="session-status">${undoSession?.week===start?'Zeitblock geändert. <button class="text-button" data-action="undo-session">Rückgängig</button>':''}</div>${logCalendar(days)}</section><section class="review-panel"><h2>Aktuelle Wochenziele</h2>${state.quests.filter(q=>q.weekly_minutes&&!q.completed_at).map(q=>`<div class="review-row">${tag(q)}<strong>${duration(questTotals.get(q.id)||0)} / ${duration(q.weekly_minutes*60)}</strong></div><progress class="goal-progress" max="${q.weekly_minutes*60}" value="${Math.min(q.weekly_minutes*60,questTotals.get(q.id)||0)}" aria-label="Wochenzeit ${escapeHtml(q.title)}"></progress>`).join('')||'<p class="empty-small">Keine Wochenziele.</p>'}</section><section class="review-panel"><h2>Wochenreview</h2><form id="weekly-review-form" data-week="${start}"><label>Notizen zur Woche<textarea name="notes" maxlength="20000" rows="8" placeholder="Was lief gut? Was möchtest du nächste Woche ändern?">${escapeHtml(notes)}</textarea></label><button class="button primary" type="submit">Review speichern</button><p id="review-save-status" role="status"></p></form></section>`;
 }
 function animateChange(element, frames, options = {}) {
     if(!element || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || !element.animate) return;
@@ -376,6 +458,7 @@ function render() {
     } : null;
     const previousQueue=screen.querySelector('.focus-queue .task-list');
     const queueScroll=previousQueue?.scrollLeft || 0;
+    const calendarScroll=screen.querySelector('.log-calendar')?.scrollLeft || 0;
     const previousProgress=new Map(Array.from(screen.querySelectorAll('[data-progress-id]'),bar=>[bar.dataset.progressId,bar.style.width]));
     cancelTaskDrag();
     document.body.classList.toggle('focus-page',page==='focus');
@@ -386,6 +469,8 @@ function render() {
     renderedPageKey=pageKey;
     screen.dataset.page=page;
     screen.innerHTML=({today:todayScreen,week:weekScreen,quests:questsScreen,focus:focusScreen,review:reviewScreen})[page]();
+    const calendar=screen.querySelector('.log-calendar');
+    if(calendar && !pageChanged) calendar.scrollLeft=calendarScroll;
     screen.querySelectorAll('[data-progress-id]').forEach(bar=>{
         const from=pageChanged ? '0%' : previousProgress.get(bar.dataset.progressId);
         if(from!==undefined && from!==bar.style.width) animateChange(bar,[{width:from},{width:bar.style.width}],{duration:260});
@@ -433,9 +518,9 @@ function openEditor(title, fields, onSave, secondaryAction = '') {
     document.querySelector('#editor-fields').innerHTML=fields;
     document.querySelector('#editor-secondary-action').innerHTML=secondaryAction;
     document.querySelector('#editor-error').hidden=true;
-    editorReturnFocus=document.activeElement;
+    if(!editor.open) editorReturnFocus=document.activeElement;
     editorForm.querySelector('.dialog-actions [type="submit"]').textContent='Speichern';
-    editorSave=onSave;editor.showModal();
+    editorSave=onSave;if(!editor.open) editor.showModal();
     document.querySelector('#editor-fields').querySelector('[autofocus]')?.focus();
 }
 function taskEditor(task, date=state.today) {
@@ -486,6 +571,23 @@ document.addEventListener('click',async event=>{
     const action=button.dataset.action,id=Number(button.dataset.id);
     const task=state?.tasks.find(t=>t.id===id),quest=state?.quests.find(q=>q.id===id);
     try {
+        if(action==='undo-session' && undoSession) {
+            const {current,previous}=undoSession;
+            return await changeSession(current,previous.original_start,previous.original_end,false);
+        }
+        if(action==='edit-session') return sessionEditor(reviewData.sessions.find(s=>s.id===Number(button.dataset.sessionId)));
+        if(action==='new-session') {
+            const now = new Date(Math.floor((Date.now()+serverClockOffset)/1000)*1000);
+            let start = new Date(now.getTime()-1800000);
+            if(button.dataset.date) {
+                start = localDate(button.dataset.date);
+                const minutes = Math.floor((event.clientY-button.getBoundingClientRect().top)/5)*5;
+                start.setHours(Number(button.dataset.hour),minutes,0,0);
+                if(start>=now) return showError('Wähle für den Nachtrag eine Zeit in der Vergangenheit.');
+            } else if(reviewStart()>dateKey(now)) return showError('Diese Woche liegt in der Zukunft.');
+            else if(reviewStart()!==dateKey(weekStart(0))) {start=localDate(reviewStart());start.setHours(9,0,0,0);}
+            return sessionEditor(null,start);
+        }
         if(action==='retry') return await refresh();
         if(!state) return;
         if(action==='new-task') return taskEditor(null,button.dataset.date||state.today);
@@ -504,15 +606,16 @@ document.addEventListener('click',async event=>{
         }
         button.disabled=true;
         if(action==='focus-task'&&task&&!task.completed_at){
-            if(state.focus && state.focus.task_id!==id) await mutate('/api/focus','POST',{task_id:id});
-            selectedTaskId=id;location.hash='focus';return render();
+            const origin = page==='today' ? {scroll:window.scrollY || 0, taskId:id} : null;
+            if(state.focus?.task_id!==id) await mutate('/api/focus','POST',{task_id:id});
+            todayReturn=origin;selectedTaskId=id;location.hash='focus';return render();
         }
         if(action==='toggle-task'&&task) await mutate(`/api/tasks/${id}`,'PATCH',{completed:!task.completed_at});
         if(action==='delete-task'&&task&&editorAllowsDelete(button,'task',id)&&await confirmDelete(`„${task.title}“ wird dauerhaft gelöscht. Kommentare werden ebenfalls gelöscht. Gespeicherte Fokuszeiten bleiben im Rückblick erhalten.`)){await mutate(`/api/tasks/${id}`,'DELETE');editor.close();}
         if(action==='delete-quest'&&quest&&editorAllowsDelete(button,'quest',id)&&await confirmDelete(`„${quest.title}“ löschen? Die Aufgaben bleiben erhalten und werden keiner Quest mehr zugeordnet.`)){await mutate(`/api/quests/${id}`,'DELETE');editor.close();}
         if(action==='start-focus'&&focusTask()) await mutate('/api/focus','POST',{task_id:focusTask().id});
-        if(action==='stop-focus'&&state.focus) await mutate('/api/focus/stop','POST',{session_id:state.focus.id});
-        if(action==='finish-focus'&&state.focus){await mutate(`/api/tasks/${id}`,'PATCH',{completed:true});selectedTaskId=null;render();}
+        if(action==='stop-focus'&&state.focus){await mutate('/api/focus/stop','POST',{session_id:state.focus.id});if(todayReturn)location.hash='today';}
+        if(action==='finish-focus'&&state.focus){await mutate(`/api/tasks/${id}`,'PATCH',{completed:true});selectedTaskId=null;if(todayReturn)location.hash='today';render();}
     } catch(error) { showError(error.message); }
     finally { button.disabled=false; }
 });
@@ -861,10 +964,11 @@ editorForm.addEventListener('submit',async event=>{
         const data=new FormData(editorForm);
         const startTask=event.submitter?.value==='focus' && editorTarget?.type==='task' ? editorTarget.id : null;
         if(startTask && data.has('completed')) throw new Error('Öffne die Aufgabe wieder, bevor du den Fokus startest.');
+        const origin = startTask && page==='today' ? {scroll:window.scrollY || 0,taskId:startTask} : null;
         await editorSave(data);
         if(startTask) {
             await mutate('/api/focus','POST',{task_id:startTask});
-            selectedTaskId=startTask;location.hash='focus';render();
+            todayReturn=origin;selectedTaskId=startTask;location.hash='focus';render();
         }
         editor.close();
     }
@@ -874,7 +978,7 @@ editorForm.addEventListener('submit',async event=>{
 function setConnection(label, unavailable) { document.querySelector('.connection').classList.toggle('offline', unavailable); document.querySelector('#connection-text').textContent=label; }
 function connectionChanged(){const online=navigator.onLine;setConnection(online?'Verbinde …':'Offline',!online);if(!online)showError('Du bist offline. Angezeigte Daten können veraltet sein. Änderungen benötigen eine Verbindung.');else if(state)refresh();}
 window.addEventListener('online', () => { connectionChanged(); flushFocusDrafts(); });window.addEventListener('offline',connectionChanged);
-window.addEventListener('hashchange',()=>{render();if(page==='review'&&state)loadReview();window.scrollTo(0,0);});
+window.addEventListener('hashchange',()=>{render();if(page==='review'&&state)loadReview();if(page==='today' && todayReturn){window.scrollTo(0,todayReturn.scroll);screen.querySelector('[data-task-id="'+todayReturn.taskId+'"] .task-title')?.focus({preventScroll:true});todayReturn=null;}else {if(page!=='focus')todayReturn=null;window.scrollTo(0,0);}});
 document.addEventListener('visibilitychange', () => {
     if (document.hidden) flushFocusDrafts();
     else if (!editor.open && !confirmDialog.open && !document.activeElement?.matches('input, textarea, select')) refresh(true);
@@ -892,7 +996,7 @@ function pwaError(error) {
     output.hidden = false;
 }
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=29').then(registration => {
+    navigator.serviceWorker.register('/sw.js?v=30').then(registration => {
         const watch = () => {
             const worker = registration.installing;
             worker?.addEventListener('statechange', () => {

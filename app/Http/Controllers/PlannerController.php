@@ -261,6 +261,8 @@ class PlannerController extends Controller
                     'title' => $session->task_title ?? 'Gelöschte Aufgabe',
                     'quest_id' => $session->quest_id, 'quest_title' => $session->quest_title,
                     'quest_color' => $session->quest_color,
+                    'original_start' => $session->started_at->toIso8601String(),
+                    'original_end' => $session->ended_at->toIso8601String(),
                     'started_at' => $from->toIso8601String(), 'ended_at' => $to->toIso8601String(),
                     'seconds' => (int) max(0, $from->diffInSeconds($to, false)),
                 ];
@@ -273,6 +275,45 @@ class PlannerController extends Controller
             'quest_seconds' => $sessions->whereNotNull('quest_id')->sum('seconds'),
             'review' => DB::table('weekly_reviews')->where('user_id', $uid)->where('week_start', $start->format('Y-m-d'))->value('notes') ?? '',
         ])->header('Cache-Control', 'private, no-store');
+    }
+
+    public function saveSession(Request $request, ?int $id = null): JsonResponse
+    {
+        $data = $request->validate([
+            'started_at' => ['required', 'date'],
+            'ended_at' => ['required', 'date', 'after:started_at', 'before_or_equal:now'],
+            'task_id' => ['nullable', 'integer'],
+            'original_start' => [$id === null ? 'nullable' : 'required', 'date'],
+            'original_end' => [$id === null ? 'nullable' : 'required', 'date'],
+        ]);
+        $start = CarbonImmutable::parse($data['started_at'])->setTimezone(config('app.timezone'))->startOfSecond();
+        $end = CarbonImmutable::parse($data['ended_at'])->setTimezone(config('app.timezone'))->startOfSecond();
+        abort_if($end->lessThanOrEqualTo($start), 422, 'Das Ende muss nach dem Beginn liegen.');
+
+        return DB::transaction(function () use ($request, $id, $data, $start, $end) {
+            $userId = $request->user()->id;
+            $sessions = FocusSession::where('user_id', $userId);
+            if ($id !== null) {
+                $session = (clone $sessions)->whereNotNull('ended_at')->lockForUpdate()->findOrFail($id);
+                abort_unless($session->started_at->equalTo($data['original_start']) && $session->ended_at->equalTo($data['original_end']), 409, 'Der Zeitblock wurde inzwischen geändert. Öffne ihn erneut.');
+                $sessions->where('id', '!=', $id);
+            } else {
+                $task = isset($data['task_id']) ? Task::where('user_id', $userId)->findOrFail($data['task_id']) : null;
+                $quest = Quest::where('user_id', $userId)->find($task?->quest_id);
+                $session = new FocusSession(['user_id' => $userId, 'task_id' => $task?->id,
+                    'task_title' => $task?->title ?? 'Freie Fokuszeit', 'quest_id' => $quest?->id,
+                    'quest_title' => $quest?->title, 'quest_color' => $quest?->color,
+                ]);
+            }
+            $overlap = $sessions->where('started_at', '<', $end)
+                ->where(fn ($query) => $query->whereNull('ended_at')->orWhere('ended_at', '>', $start))->first();
+            if ($overlap) {
+                abort(422, 'Überschneidung mit '.($overlap->task_title ?? 'Fokuszeit').' ('.$overlap->started_at->format('d.m. H:i').' – '.($overlap->ended_at?->format('d.m. H:i') ?? 'läuft').').');
+            }
+            $session->fill(['started_at' => $start, 'ended_at' => $end, 'seconds' => (int) $start->diffInSeconds($end)])->save();
+
+            return response()->json($session->only('id'), $id === null ? 201 : 200);
+        }, 3);
     }
 
     public function saveReview(Request $request): JsonResponse
