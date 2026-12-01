@@ -394,8 +394,8 @@ function logCalendar(days) {
         }).join('')}</div></section>`;
     }).join('')}</div>`;
 }
-function localStamp(date) {
-    return dateKey(date)+'T'+[date.getHours(),date.getMinutes(),date.getSeconds()].map(n=>String(n).padStart(2,'0')).join(':');
+function localMinute(date) {
+    return dateKey(date)+'T'+[date.getHours(),date.getMinutes()].map(n=>String(n).padStart(2,'0')).join(':');
 }
 async function changeSession(session, start, end, remember = true) {
     const week = reviewStart();
@@ -428,10 +428,10 @@ function sessionEditor(session, proposed) {
     const taskField = session ? '<p>'+escapeHtml(session.title)+'</p>' : `<label>Aufgabe (optional)<input name="task_search" list="session-tasks" autocomplete="off" placeholder="Aufgabe oder Quest suchen …"></label>
         <datalist id="session-tasks">${Array.from(choices.keys(),label=>'<option value="'+escapeHtml(label)+'"></option>').join('')}</datalist>`;
     const link = session && state.tasks.some(t=>t.id===session.task_id) ? '<button type="button" class="text-button" data-action="edit-task" data-id="'+session.task_id+'">Aufgabe öffnen</button>' : '';
-    openEditor(session?'Zeitblock bearbeiten':'Zeit nachtragen',taskField+`<label>Beginn<input autofocus required type="datetime-local" step="1" name="start" value="${localStamp(start)}"></label><label>Ende<input required type="datetime-local" step="1" name="end" value="${localStamp(end)}"></label>`, async data=>{
+    openEditor(session?'Zeitblock bearbeiten':'Zeit nachtragen',taskField+`<label>Beginn<input autofocus required type="datetime-local" step="60" name="start" value="${localMinute(start)}"></label><label>Ende<input required type="datetime-local" step="60" name="end" value="${localMinute(end)}"></label>`, async data=>{
         const readTime = (name, previous) => {
             const value = data.get(name);
-            return (value.length===16 ? value+':00' : value)===localStamp(previous) ? previous : new Date(value);
+            return session && value===localMinute(previous) ? previous : new Date(value);
         };
         const from = readTime('start',start), to = readTime('end',end);
         if(to<=from) throw new Error('Das Ende muss nach dem Beginn liegen.');
@@ -1091,7 +1091,7 @@ function pwaError(error) {
     output.hidden = false;
 }
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=32').then(registration => {
+    navigator.serviceWorker.register('/sw.js?v=33').then(registration => {
         const watch = () => {
             const worker = registration.installing;
             worker?.addEventListener('statechange', () => {

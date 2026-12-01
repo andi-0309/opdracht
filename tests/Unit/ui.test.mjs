@@ -750,3 +750,23 @@ test('focus saves notes with an empty title and retains edits after a failed req
     assert.equal(ui.run('focusDrafts.get(1).notes'), undefined);
     assert.match(ui.node('.focus-save-status').textContent, /Aufgabentitel/);
 });
+
+test('manual time entries use minutes and edits preserve untouched timer seconds', async ()=>{
+    const ui=app();
+    ui.run(`state={tasks:[],quests:[]};
+        const start=new Date(2026,0,10,9,15,37), end=new Date(2026,0,10,9,45,19);
+        let saved;
+        mutate=async(path,method,payload)=>{saved=payload};
+        changeSession=async(session,from,to)=>{saved={started_at:from,ended_at:to}};
+        sessionEditor(null,start);`);
+    const html=ui.node('#editor-fields').innerHTML;
+    assert.equal((html.match(/step="60"/g)||[]).length,2);
+    assert.match(html,/value="2026-01-10T09:15"/);
+    await ui.run("editorSave(new Map([['start','2026-01-10T09:15'],['end','2026-01-10T09:45']]))");
+    assert.equal(ui.run('new Date(saved.started_at).getSeconds()'),0);
+    assert.equal(ui.run('new Date(saved.ended_at).getSeconds()'),0);
+    ui.run('sessionEditor({id:1,title:"Timer",original_start:start,original_end:end})');
+    await ui.run("editorSave(new Map([['start','2026-01-10T09:15'],['end','2026-01-10T09:50']]))");
+    assert.equal(ui.run('saved.started_at===start.toISOString()'),true);
+    assert.equal(ui.run('new Date(saved.ended_at).getSeconds()'),0);
+});
