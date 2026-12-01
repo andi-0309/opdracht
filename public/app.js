@@ -285,12 +285,14 @@ function focusTask() {
     return state.tasks.find(t=>t.id===state.focus?.task_id) || state.tasks.find(t=>t.id===selectedTaskId && !t.completed_at) || nextTask();
 }
 function taskComments(taskId, compose = false) {
+    const element = compose ? 'form' : 'div';
+    const composer = compose ? 'focus-comment-form' : 'editor-comment-box';
     return `<section class="task-comments" data-task-comments="${taskId}">
         <h3>Kommentare</h3>
-        ${compose ? `<form id="focus-comment-form" data-task="${taskId}">
-            <label><span class="sr-only">Kommentar hinzufügen</span><textarea name="body" placeholder="Kommentar hinzufügen …" maxlength="10000" rows="1" required>${escapeHtml(commentDrafts.get(taskId))}</textarea></label>
-            <button class="button subtle" type="submit" aria-label="Kommentar speichern" ${postingComments.has(taskId) ? 'disabled' : ''}>Speichern</button>
-        </form>` : ''}
+        <${element} id="${composer}" data-task="${taskId}">
+            <label><span class="sr-only">Kommentar hinzufügen</span><textarea name="body" placeholder="Kommentar hinzufügen …" maxlength="10000" rows="1">${escapeHtml(commentDrafts.get(taskId))}</textarea></label>
+            <button class="button subtle" ${compose ? 'type="submit"' : 'type="button" data-action="send-comment"'} aria-label="Kommentar speichern" ${postingComments.has(taskId) ? 'disabled' : ''}>Senden</button>
+        </${element}>
         <div data-comment-list aria-live="polite">Kommentare werden geladen …</div>
     </section>`;
 }
@@ -415,7 +417,16 @@ function sessionEditor(session, proposed) {
     editorTarget=null;
     const start = session ? new Date(session.original_start) : proposed;
     const end = session ? new Date(session.original_end) : new Date(Math.min(start.getTime()+1800000,Date.now()+serverClockOffset));
-    const taskField = session ? '<p>'+escapeHtml(session.title)+'</p>' : `<label>Aufgabe<select name="task_id"><option value="">Ohne Aufgabe</option>${state.tasks.map(task=>'<option value="'+task.id+'">'+escapeHtml(task.title)+'</option>').join('')}</select></label>`;
+    const choices = new Map();
+    if (!session) {
+        for (const task of state.tasks) {
+            let label = [task.title, taskQuest(task)?.title, dateValue(task.scheduled_for), task.completed_at ? 'Erledigt' : ''].filter(Boolean).join(' · ');
+            while (choices.has(label)) label += ' (#'+task.id+')';
+            choices.set(label,task.id);
+        }
+    }
+    const taskField = session ? '<p>'+escapeHtml(session.title)+'</p>' : `<label>Aufgabe (optional)<input name="task_search" list="session-tasks" autocomplete="off" placeholder="Aufgabe oder Quest suchen …"></label>
+        <datalist id="session-tasks">${Array.from(choices.keys(),label=>'<option value="'+escapeHtml(label)+'"></option>').join('')}</datalist>`;
     const link = session && state.tasks.some(t=>t.id===session.task_id) ? '<button type="button" class="text-button" data-action="edit-task" data-id="'+session.task_id+'">Aufgabe öffnen</button>' : '';
     openEditor(session?'Zeitblock bearbeiten':'Zeit nachtragen',taskField+`<label>Beginn<input autofocus required type="datetime-local" step="1" name="start" value="${localStamp(start)}"></label><label>Ende<input required type="datetime-local" step="1" name="end" value="${localStamp(end)}"></label>`, async data=>{
         const readTime = (name, previous) => {
@@ -425,7 +436,10 @@ function sessionEditor(session, proposed) {
         const from = readTime('start',start), to = readTime('end',end);
         if(to<=from) throw new Error('Das Ende muss nach dem Beginn liegen.');
         if(session) return changeSession(session,from.toISOString(),to.toISOString());
-        await mutate('/api/review/sessions','POST',{started_at:from.toISOString(),ended_at:to.toISOString(),task_id:data.get('task_id') || null});
+        const search = data.get('task_search');
+        const taskId = choices.get(search);
+        if (search?.trim() && !taskId) throw new Error('Wähle eine Aufgabe aus den Suchvorschlägen oder lasse das Feld leer.');
+        await mutate('/api/review/sessions','POST',{started_at:from.toISOString(),ended_at:to.toISOString(),task_id:taskId || null});
     },link);
 }
 screen.addEventListener('pointerdown', event=>{
@@ -656,6 +670,7 @@ document.addEventListener('click',async event=>{
             else if(reviewStart()!==dateKey(weekStart(0))) {start=localDate(reviewStart());start.setHours(9,0,0,0);}
             return sessionEditor(null,start);
         }
+        if(action==='send-comment') return await postFocusComment(button.closest('#editor-comment-box'));
         if(action==='retry') return await refresh();
         if(!state) return;
         if(action==='new-task') return taskEditor(null,button.dataset.date||state.today);
@@ -861,6 +876,14 @@ document.addEventListener('pointercancel',cancelPointerDrag);
 document.addEventListener('lostpointercapture',cancelPointerDrag);
 window.addEventListener('blur',cancelTaskDrag);
 document.addEventListener('keydown',async event=>{
+    if(event.key==='Enter' && event.target?.name==='body' && !event.shiftKey && !event.isComposing && event.keyCode!==229) {
+        const composer=event.target.closest('#editor-comment-box, #focus-comment-form');
+        if(composer) {
+            event.preventDefault();
+            if(!event.repeat) await postFocusComment(composer);
+            return;
+        }
+    }
     if(event.key==='Escape' && taskDrag) {cancelTaskDrag();return;}
     const row=event.target?.closest?.('[data-task-id]');
     if(!row || row.closest('.completed-tasks') || event.target!==row || !['ArrowUp','ArrowDown'].includes(event.key)) return;
@@ -938,13 +961,12 @@ function flushFocusDrafts() {
 }
 async function postFocusComment(form) {
     const taskId = Number(form.dataset.task);
-    const field = form.elements.body;
+    const field = form.elements?.body || form.querySelector('textarea');
     const original = field.value;
     const body = original.trim();
     if (postingComments.has(taskId)) return;
     if (!body) {
-        field.setCustomValidity('Schreibe einen Kommentar.');
-        field.reportValidity();
+        field.focus();
         return;
     }
     postingComments.add(taskId);
@@ -952,17 +974,21 @@ async function postFocusComment(form) {
     try {
         await api(`/api/tasks/${taskId}/comments`, 'POST', {body});
         if (commentDrafts.get(taskId) === original) commentDrafts.delete(taskId);
-        const current = screen.querySelector('#focus-comment-form');
-        if (Number(current?.dataset.task) === taskId && current.elements.body.value === original) {
-            current.elements.body.value = '';
+        for (const current of document.querySelectorAll('#focus-comment-form, #editor-comment-box')) {
+            const input = current.querySelector('textarea');
+            if (Number(current.dataset.task) === taskId && input.value === original) input.value = '';
         }
         document.querySelectorAll(`[data-task-comments="${taskId}"]`).forEach(loadTaskComments);
     } catch (error) {
-        showError(error.message);
+        if (form.id==='editor-comment-box' && form.isConnected) {
+            const message=document.querySelector('#editor-error');
+            message.textContent=error.message;message.hidden=false;
+        } else showError(error.message);
     } finally {
         postingComments.delete(taskId);
-        const current = screen.querySelector('#focus-comment-form');
-        if (Number(current?.dataset.task) === taskId) current.querySelector('button').disabled = false;
+        for (const current of document.querySelectorAll('#focus-comment-form, #editor-comment-box')) {
+            if (Number(current.dataset.task) === taskId) current.querySelector('button').disabled = false;
+        }
     }
 }
 document.addEventListener('input',event=>{
@@ -971,7 +997,7 @@ document.addEventListener('input',event=>{
         if (!event.isComposing) updateFocusDraft(focusForm, event.target);
         return;
     }
-    const commentForm = event.target.closest('#focus-comment-form');
+    const commentForm = event.target.closest('#focus-comment-form') || event.target.closest('#editor-comment-box');
     if (commentForm) {
         event.target.setCustomValidity('');
         commentDrafts.set(Number(commentForm.dataset.task), event.target.value);
@@ -1015,6 +1041,7 @@ editor.addEventListener('close',()=>{
 });
 editor.addEventListener('cancel',event=>{if(editorSubmitting)event.preventDefault();});
 editorForm.addEventListener('keydown',event=>{
+    if(event.target?.name==='body' || event.target?.name==='task_search') return;
     if(event.key==='Enter' && (event.ctrlKey || event.metaKey) && !event.isComposing) {
         event.preventDefault();if(!editorSubmitting)editorForm.requestSubmit();
     } else if(event.key==='Enter' && event.target?.matches('input:not([type="checkbox"]):not([type="radio"])') && !event.isComposing) {
@@ -1064,7 +1091,7 @@ function pwaError(error) {
     output.hidden = false;
 }
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=31').then(registration => {
+    navigator.serviceWorker.register('/sw.js?v=32').then(registration => {
         const watch = () => {
             const worker = registration.installing;
             worker?.addEventListener('statechange', () => {

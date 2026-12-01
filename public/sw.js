@@ -1,7 +1,7 @@
 'use strict';
-const CACHE = 'opdracht-static-v31';
-const OFFLINE_URL = '/offline.html?v=8';
-const ASSETS = [OFFLINE_URL, '/icons/ui.svg?v=6', '/app.css?v=31', '/app.js?v=31', '/theme.js?v=7', '/icons/icon.svg?v=7', '/icons/icon-192.png?v=7', '/icons/icon-512.png?v=7', '/icons/apple-touch-icon.png?v=7', '/manifest.webmanifest?v=7'];
+const CACHE = 'opdracht-static-v32';
+const OFFLINE_URL = '/offline.html?v=9';
+const ASSETS = [OFFLINE_URL, '/icons/ui.svg?v=6', '/app.css?v=32', '/app.js?v=32', '/theme.js?v=7', '/icons/icon.svg?v=7', '/icons/icon-192.png?v=7', '/icons/icon-512.png?v=7', '/icons/apple-touch-icon.png?v=7', '/manifest.webmanifest?v=7'];
 self.addEventListener('install', event => {
     event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(ASSETS.map(url => new Request(url, {cache: 'reload'})))).then(() => self.skipWaiting()));
 });

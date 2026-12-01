@@ -451,7 +451,7 @@ button.log-entry:hover { background: var(--hover); }
 .task-comments { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; min-width: 0; }
 .task-comments h3 { font-size: 15px; margin: 0 0 8px; }
 #focus-comment-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: start; gap: 8px; }
-#focus-comment-form textarea {
+#focus-comment-form textarea, #editor-comment-box textarea {
     margin: 0; min-height: 44px; padding: 10px; font-size: 16px; line-height: 1.4;
     field-sizing: content; max-height: 10em; resize: none;
 }
@@ -511,3 +511,6 @@ button.log-entry:hover { background: var(--hover); }
     .focus-content { gap: 10px; }
     .focus-queue .task { flex-basis: min(280px, 85%); }
 }
+
+#editor-comment-box label { margin-bottom: 6px; }
+#editor-comment-box { margin-bottom: 12px; }
