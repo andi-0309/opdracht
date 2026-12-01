@@ -609,7 +609,7 @@ test('task row focus switches a running timer, without restarting the same task'
 });
 test('modal Play saves validated edits before starting selected task, then navigates to focus',async()=>{
     const ui=app();ui.run('state={today:"2026-11-19",quests:[],tasks:[{id:2,title:"Work"}],focus:{id:8,task_id:1}};taskEditor(state.tasks[0]);');
-    assert.match(ui.node('#editor-fields').innerHTML,/type="submit"[^>]*name="intent" value="focus"/);
+    assert.match(ui.node('#editor-secondary-action').innerHTML,/type="submit"[^>]*name="intent" value="focus"/);
     ui.node('#editor-form').querySelector=()=>({value:'Work'});
     ui.run('calls=[];FormData=class {has(){return false;}};editorSave=async()=>{calls.push("save");};mutate=async(path,method,body)=>{calls.push([path,method,body.task_id]);};');
     await ui.node('#editor-form').events.submit({preventDefault(){},submitter:{value:'focus'}});

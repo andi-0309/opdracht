@@ -291,7 +291,7 @@ function taskComments(taskId, compose = false) {
         <h3>Kommentare</h3>
         <${element} id="${composer}" data-task="${taskId}">
             <label><span class="sr-only">Kommentar hinzufügen</span><textarea name="body" placeholder="Kommentar hinzufügen …" maxlength="10000" rows="1">${escapeHtml(commentDrafts.get(taskId))}</textarea></label>
-            <button class="button subtle" ${compose ? 'type="submit"' : 'type="button" data-action="send-comment"'} aria-label="Kommentar speichern" ${postingComments.has(taskId) ? 'disabled' : ''}>Senden</button>
+            <button class="button subtle" ${compose ? 'type="submit"' : 'type="button" data-action="send-comment"'} aria-label="Kommentar speichern" title="Kommentar senden (Enter)" ${postingComments.has(taskId) ? 'disabled' : ''}>${compose ? 'Senden' : '↑'}</button>
         </${element}>
         <div data-comment-list aria-live="polite">Kommentare werden geladen …</div>
     </section>`;
@@ -413,20 +413,90 @@ async function changeSession(session, start, end, remember = true) {
     }
     if(page==='review') render();
 }
+function setupTaskSearch(box) {
+    const input=box.querySelector('[role="combobox"]'), selected=box.querySelector('[name="task_id"]');
+    const list=box.querySelector('[role="listbox"]'), empty=box.querySelector('[role="status"]');
+    const fold=text=>text.toLocaleLowerCase('de').normalize('NFD').replace(/[\u0300-\u036f]/g,'').trim();
+    const entries=state.tasks.map(task=>{
+        const date=dateValue(task.scheduled_for);
+        const detail=[taskQuest(task)?.title,date && localDate(date).toLocaleDateString('de-DE'),task.completed_at && 'Erledigt'].filter(Boolean).join(' · ');
+        return {task,detail,title:fold(task.title),keywords:fold(task.title+' '+detail)};
+    });
+    const counts=new Map();
+    for(const entry of entries) counts.set(entry.keywords,(counts.get(entry.keywords)||0)+1);
+    for(const entry of entries) {
+        if(counts.get(entry.keywords)>1) entry.detail=[entry.detail,'#'+entry.task.id].filter(Boolean).join(' · ');
+    }
+    let results=[], active=-1;
+    function close(){
+        list.hidden=empty.hidden=true;
+        input.setAttribute('aria-expanded','false');
+        input.removeAttribute('aria-activedescendant');
+        active=-1;
+    }
+    function search(){
+        const query=selected.value ? '' : fold(input.value);
+        const words=query.split(/\s+/);
+        const rank=item=>item.task.id===Number(selected.value)?-1:item.title===query?0:item.title.startsWith(query)?1:item.title.includes(query)?2:3;
+        results=entries.filter(item=>words.every(word=>item.keywords.includes(word)))
+            .sort((a,b)=>rank(a)-rank(b)||Boolean(a.task.completed_at)-Boolean(b.task.completed_at));
+        active=-1;
+        input.removeAttribute('aria-activedescendant');
+        list.innerHTML=results.map(({task,detail},index)=>`<li role="option" aria-selected="${String(task.id)===selected.value}" data-index="${index}" id="session-option-${task.id}"><strong>${escapeHtml(task.title)}</strong>${detail?'<small>'+escapeHtml(detail)+'</small>':''}</li>`).join('');
+        empty.hidden=results.length>0;
+        list.hidden=!results.length;
+        list.scrollTop=0;
+        input.setAttribute('aria-expanded',String(results.length>0));
+    }
+    function choose(index){
+        const {task,detail}=results[index];
+        selected.value=task.id;
+        input.value=task.title;
+        box.querySelector('[data-selection]').textContent=detail;
+        input.setCustomValidity('');
+        close();
+    }
+    input.addEventListener('focus',search);
+    input.addEventListener('click',()=>{if(list.hidden)search();});
+    input.addEventListener('input',()=>{
+        selected.value='';
+        box.querySelector('[data-selection]').textContent='';
+        input.setCustomValidity(input.value.trim()?'Bitte eine Aufgabe auswählen.':'');
+        search();
+    });
+    input.addEventListener('blur',close);
+    list.addEventListener('mousedown',event=>event.preventDefault());
+    list.addEventListener('click',event=>{
+        const option=event.target.closest('[role="option"]');
+        if(option)choose(Number(option.dataset.index));
+    });
+    input.addEventListener('keydown',event=>{
+        if(event.isComposing)return;
+        if(event.key==='Escape' && (!list.hidden||!empty.hidden)){
+            event.preventDefault();event.stopPropagation();close();
+        }else if(['ArrowDown','ArrowUp'].includes(event.key)){
+            event.preventDefault();
+            if(list.hidden)search();
+            if(!results.length)return;
+            list.children[active]?.classList.remove('highlight');
+            active=Math.max(0,Math.min(results.length-1,active+(event.key==='ArrowDown'?1:-1)));
+            const option=list.children[active];
+            option.classList.add('highlight');
+            option.scrollIntoView({block:'nearest'});
+            input.setAttribute('aria-activedescendant',option.id);
+        }else if(event.key==='Enter' && !list.hidden){
+            event.preventDefault();choose(Math.max(0,active));
+        }
+    });
+}
 function sessionEditor(session, proposed) {
     editorTarget=null;
     const start = session ? new Date(session.original_start) : proposed;
     const end = session ? new Date(session.original_end) : new Date(Math.min(start.getTime()+1800000,Date.now()+serverClockOffset));
-    const choices = new Map();
-    if (!session) {
-        for (const task of state.tasks) {
-            let label = [task.title, taskQuest(task)?.title, dateValue(task.scheduled_for), task.completed_at ? 'Erledigt' : ''].filter(Boolean).join(' · ');
-            while (choices.has(label)) label += ' (#'+task.id+')';
-            choices.set(label,task.id);
-        }
-    }
-    const taskField = session ? '<p>'+escapeHtml(session.title)+'</p>' : `<label>Aufgabe (optional)<input name="task_search" list="session-tasks" autocomplete="off" placeholder="Aufgabe oder Quest suchen …"></label>
-        <datalist id="session-tasks">${Array.from(choices.keys(),label=>'<option value="'+escapeHtml(label)+'"></option>').join('')}</datalist>`;
+    const taskField = session ? '<p>'+escapeHtml(session.title)+'</p>' : `<div class="session-search"><label for="session-search">Aufgabe <small>optional</small></label>
+        <input id="session-search" name="task_search" role="combobox" aria-controls="session-tasks" aria-autocomplete="list" aria-expanded="false" autocomplete="off" spellcheck="false" placeholder="Aufgabe oder Quest suchen …">
+        <input type="hidden" name="task_id"><small data-selection></small>
+        <ul id="session-tasks" role="listbox" aria-label="Aufgaben" hidden></ul><p role="status" hidden>Keine passende Aufgabe gefunden.</p></div>`;
     const link = session && state.tasks.some(t=>t.id===session.task_id) ? '<button type="button" class="text-button" data-action="edit-task" data-id="'+session.task_id+'">Aufgabe öffnen</button>' : '';
     openEditor(session?'Zeitblock bearbeiten':'Zeit nachtragen',taskField+`<label>Beginn<input autofocus required type="datetime-local" step="60" name="start" value="${localMinute(start)}"></label><label>Ende<input required type="datetime-local" step="60" name="end" value="${localMinute(end)}"></label>`, async data=>{
         const readTime = (name, previous) => {
@@ -437,10 +507,11 @@ function sessionEditor(session, proposed) {
         if(to<=from) throw new Error('Das Ende muss nach dem Beginn liegen.');
         if(session) return changeSession(session,from.toISOString(),to.toISOString());
         const search = data.get('task_search');
-        const taskId = choices.get(search);
+        const taskId = Number(data.get('task_id'));
         if (search?.trim() && !taskId) throw new Error('Wähle eine Aufgabe aus den Suchvorschlägen oder lasse das Feld leer.');
         await mutate('/api/review/sessions','POST',{started_at:from.toISOString(),ended_at:to.toISOString(),task_id:taskId || null});
     },link);
+    if(!session) setupTaskSearch(document.querySelector('.session-search'));
 }
 screen.addEventListener('pointerdown', event=>{
     const edge = event.target.dataset.edge;
@@ -601,7 +672,7 @@ function openEditor(title, fields, onSave, secondaryAction = '') {
     document.querySelector('#editor-secondary-action').innerHTML=secondaryAction;
     document.querySelector('#editor-error').hidden=true;
     if(!editor.open) editorReturnFocus=document.activeElement;
-    editorForm.querySelector('.dialog-actions [type="submit"]').textContent='Speichern';
+    editorForm.querySelector('.editor-save-actions [type="submit"]').textContent='Speichern';
     editorSave=onSave;if(!editor.open) editor.showModal();
     document.querySelector('#editor-fields').querySelector('[autofocus]')?.focus();
 }
@@ -609,7 +680,7 @@ function taskEditor(task, date=state.today) {
     editorTarget=task?{type:'task',id:task.id}:null;
     const fields = `
         <label>Aufgabe<input name="title" value="${escapeHtml(task?.title)}" maxlength="200" required autofocus autocomplete="off" enterkeyhint="done"></label>
-        <label>Beschreibung<textarea name="notes" maxlength="10000" rows="4">${escapeHtml(task?.notes)}</textarea></label>
+        <label>Beschreibung<textarea name="notes" maxlength="10000" rows="2">${escapeHtml(task?.notes)}</textarea></label>
         <div class="form-row">
             <label>Quest<select name="quest_id">${questOptions(task?.quest_id)}</select></label>
             <label>Tag<input type="date" name="scheduled_for" value="${escapeHtml(dateValue(task?task.scheduled_for:date))}"></label>
@@ -617,8 +688,8 @@ function taskEditor(task, date=state.today) {
     const status = task ? `
         <div class="task-editor-status">
             <label class="check-label"><input type="checkbox" name="completed" ${task.completed_at?'checked':''}> Aufgabe abgeschlossen</label>
-            ${task.completed_at ? '' : `<button type="submit" class="button subtle" name="intent" value="focus" aria-label="Aufgabe speichern und Fokus starten">${icon('play')} Fokus starten</button>`}
         </div>` : '';
+    const focusAction = task && !task.completed_at ? `<button type="submit" class="button subtle" name="intent" value="focus" aria-label="Aufgabe speichern und Fokus starten">${icon('play')} Fokus starten</button>` : '';
     const deleteAction = task ? `<button type="button" class="icon-button editor-delete" data-action="delete-task" data-id="${task.id}" aria-label="Aufgabe löschen" title="Aufgabe löschen">${icon('trash')}</button>` : '';
 
     openEditor(task?'Aufgabe bearbeiten':'Aufgabe hinzufügen', fields+status+(task ? taskComments(task.id) : ''), async data=>{
@@ -630,8 +701,8 @@ function taskEditor(task, date=state.today) {
             quest_id:data.get('quest_id')?Number(data.get('quest_id')):null,
             ...(task?{completed:data.has('completed')}:{})
         });
-    }, deleteAction);
-    if(!task) editorForm.querySelector('.dialog-actions [type="submit"]').textContent='Aufgabe hinzufügen';
+    }, deleteAction+focusAction);
+    if(!task) editorForm.querySelector('.editor-save-actions [type="submit"]').textContent='Aufgabe hinzufügen';
     editorForm.querySelectorAll('[data-task-comments]').forEach(loadTaskComments);
 }
 function questEditor(quest) {
@@ -1091,7 +1162,7 @@ function pwaError(error) {
     output.hidden = false;
 }
 if ('serviceWorker' in navigator) {
-    navigator.serviceWorker.register('/sw.js?v=33').then(registration => {
+    navigator.serviceWorker.register('/sw.js?v=34').then(registration => {
         const watch = () => {
             const worker = registration.installing;
             worker?.addEventListener('statechange', () => {

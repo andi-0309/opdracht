@@ -512,5 +512,34 @@ button.log-entry:hover { background: var(--hover); }
     .focus-queue .task { flex-basis: min(280px, 85%); }
 }
 
-#editor-comment-box label { margin-bottom: 6px; }
-#editor-comment-box { margin-bottom: 12px; }
+#editor-comment-box { position: relative; margin-bottom: 12px; }
+#editor-comment-box label { margin: 0; }
+#editor-comment-box textarea { padding-right: 52px; }
+#editor-comment-box button { position: absolute; right: 3px; bottom: 3px; width: 42px; min-height: 42px; padding: 0; border: 0; font-size: 22px; color: var(--primary); }
+#editor-comment-box button:hover { background: var(--hover); }
+#editor-secondary-action { display: flex; align-items: center; gap: 6px; }
+.editor-save-actions [data-close] { border-color: transparent; color: var(--muted); }
+#editor .form-row { grid-template-columns: repeat(auto-fit,minmax(min(100%,165px),1fr)); gap: 0 12px; }
+#editor input, #editor select { min-width: 0; }
+#editor [name="notes"] { min-height: 68px; }
+.session-search { margin-bottom: 18px; }
+.session-search label { margin-bottom: 6px; }
+.session-search small { font-size: 13px; font-weight: 400; color: var(--muted); }
+.session-search input[role="combobox"] { width: 100%; padding: 11px 12px; border: 1px solid var(--line); border-radius: 8px; color: var(--ink); background: var(--paper); }
+.session-search ul, .session-search [role="status"] { margin: 6px 0 0; padding: 4px; background: var(--paper); border: 1px solid var(--line); border-radius: 9px; }
+.session-search ul { list-style: none; max-height: min(230px,30dvh); overflow-y: auto; overscroll-behavior: contain; }
+.session-search li { padding: 8px 10px; min-height: 44px; display: grid; align-content: center; overflow-wrap: anywhere; cursor: pointer; border-radius: 5px; }
+.session-search li strong { font-size: 15px; font-weight: 550; }
+.session-search li:hover, .session-search li.highlight, .session-search li[aria-selected="true"] { background: var(--hover); }
+.session-search [role="status"] { padding: 12px; color: var(--muted); }
+@media (max-width: 490px) {
+    .editor-actions { justify-content: space-between; gap: 4px; }
+    #editor-secondary-action, .editor-save-actions { gap: 2px; }
+    #editor-secondary-action .button { padding-inline: 8px; gap: 4px; }
+    .editor-save-actions { margin-inline-start: auto; }
+}
+
+#editor:has(.task-editor-status) .editor-save-actions [data-close] { display: none; }
+#editor:has(.task-editor-status) #editor-secondary-action { flex: 1; }
+#editor-secondary-action .editor-delete { margin-right: auto; }
+#editor .task-comments .empty-small { display: none; }
